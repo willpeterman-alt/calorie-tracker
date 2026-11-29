@@ -65,6 +65,28 @@
   .chip { background: var(--accent-soft); color: var(--text); padding: 6px 10px; border-radius: 99px; font-size: 14px; }
   .err { color: var(--over); font-size: 14px; margin-top: 8px; }
   .hidden { display: none !important; }
+  .sect { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: var(--muted);
+          text-transform: uppercase; letter-spacing: .04em; margin: 16px 0 2px; }
+  .sect:first-child { margin-top: 0; }
+  .star { background: transparent; color: var(--muted); padding: 6px; font-size: 18px; }
+  .star.on { color: #eab308; }
+  .linkbtn { background: transparent; color: var(--accent); padding: 0; font-size: 14px; font-weight: 600; }
+  .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--bg); padding: 4px; border-radius: 12px; margin: 4px 0 10px; }
+  .seg button { padding: 8px 2px; font-size: 13px; background: transparent; color: var(--text); border-radius: 9px; }
+  .seg button.on { background: var(--card); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .entry .tap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+  .edit-box { border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin: 8px 0; }
+  .edit-box .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+  .edit-box label { font-size: 12px; color: var(--muted); }
+  .edit-box input { padding: 8px; }
+  .week { position: relative; display: flex; align-items: flex-end; gap: 6px; height: 140px; margin: 8px 0 4px; }
+  .week .col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; cursor: pointer; }
+  .week .b { width: 100%; max-width: 36px; background: var(--accent); border-radius: 6px 6px 2px 2px; min-height: 2px; }
+  .week .b.over { background: var(--over); }
+  .week .v { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+  .week-labels { display: flex; gap: 6px; font-size: 12px; color: var(--muted); text-align: center; }
+  .week-labels div { flex: 1; }
+  .goal-line { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--muted); opacity: .6; pointer-events: none; }
   .empty { color: var(--muted); text-align: center; padding: 8px 0; }
   .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.5); border-top-color: #fff;
              border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -3px; margin-right: 6px; }
@@ -101,8 +123,12 @@
       <div style="height:8px"></div>
       <button class="primary" id="estimate">Estimate</button>
       <div class="err hidden" id="err"></div>
+      <div id="fav-wrap" class="hidden" style="margin-top:12px">
+        <h2 style="display:flex;justify-content:space-between;align-items:center">Favorites <button class="linkbtn" id="fav-edit">Edit</button></h2>
+        <div class="chips" id="favs"></div>
+      </div>
       <div id="recent-wrap" class="hidden" style="margin-top:12px">
-        <h2>Tap to add again</h2>
+        <h2>Recent · tap to add again</h2>
         <div class="chips" id="recent"></div>
       </div>
     </div>
@@ -111,6 +137,8 @@
       <h2>Check and save</h2>
       <div id="est-items"></div>
       <div class="note" id="est-note"></div>
+      <div class="seg" id="est-meal"></div>
+      <button class="ghost" id="est-fav" style="width:100%;margin-bottom:8px">☆ Save as favorite</button>
       <div class="row">
         <button class="ghost" id="est-cancel">Cancel</button>
         <button class="primary" id="est-save">Add to log</button>
@@ -133,6 +161,12 @@
     <header>
       <button class="icon-btn back">‹</button><h1>History</h1><span style="width:44px"></span>
     </header>
+    <div class="card">
+      <h2>Last 7 days</h2>
+      <div class="week" id="week"></div>
+      <div class="week-labels" id="week-labels"></div>
+      <div class="note" id="week-avg" style="margin-bottom:0"></div>
+    </div>
     <div class="card"><div id="history"></div></div>
   </section>
 
@@ -177,12 +211,22 @@ const store = {
 let entries = store.get('entries', []);
 let settings = Object.assign({ key: '', goal: 2000, gp: '', gc: '', gf: '' }, store.get('settings', {}));
 let pending = null;
+let favs = store.get('favs', []);
+let editingId = null, favEditing = false;
+const MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
+const mealFor = ts => { const h = new Date(ts).getHours();
+  return h >= 5 && h < 11 ? 'Breakfast' : h >= 11 && h < 16 ? 'Lunch' : h >= 17 && h < 22 ? 'Dinner' : 'Snacks'; };
+const mealOf = e => e.meal || mealFor(e.ts);
+const saveFavs = () => store.set('favs', favs);
+const favTotal = f => sum(f.items).cal;
+const findFav = name => favs.find(f => f.items.length === 1 && f.name.toLowerCase() === name.toLowerCase());
 
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 let viewDate = new Date();
 const round = n => Math.round(Number(n) || 0);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const save = () => store.set('entries', entries);
+const newId = () => crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2);
 
 function sum(list) {
   return list.reduce((t, e) => ({ cal: t.cal + e.cal, p: t.p + e.p, c: t.c + e.c, f: t.f + e.f }), { cal: 0, p: 0, c: 0, f: 0 });
@@ -207,30 +251,57 @@ function render() {
   $('m-c').textContent = mg(t.c, settings.gc);
   $('m-f').textContent = mg(t.f, settings.gf);
 
-  $('entries').innerHTML = list.length ? list.map(e => `
+  const time = ts => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const row = e => e.id === editingId ? `
+    <div class="edit-box" data-box="${e.id}">
+      <input data-ef="name" value="${esc(e.name)}">
+      <div class="grid">
+        ${[['cal','kcal'],['p','Protein'],['c','Carbs'],['f','Fat']].map(([k, l]) =>
+          `<div><label>${l}</label><input type="number" inputmode="decimal" data-ef="${k}" value="${round(e[k])}"></div>`).join('')}
+      </div>
+      <div class="seg" style="margin-top:8px">${MEALS.map(m => `<button data-em="${m}" class="${mealOf(e) === m ? 'on' : ''}">${m}</button>`).join('')}</div>
+      <div class="row">
+        <button class="danger" data-del="${e.id}">Delete</button>
+        <button class="ghost" data-cancel>Cancel</button>
+        <button class="primary" data-saveedit="${e.id}">Save</button>
+      </div>
+    </div>` : `
     <div class="entry">
-      <div class="name"><div>${esc(e.name)}</div>
-        <div class="meta">${new Date(e.ts).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})} · P ${round(e.p)} · C ${round(e.c)} · F ${round(e.f)}</div></div>
-      <div class="kcal">${round(e.cal)}</div>
-      <button class="danger" data-del="${e.id}" aria-label="Delete">✕</button>
-    </div>`).join('') : '<div class="empty">Nothing logged yet</div>';
+      <div class="tap" data-edit="${e.id}">
+        <div class="name"><div>${esc(e.name)}</div>
+          <div class="meta">${time(e.ts)} · P ${round(e.p)} · C ${round(e.c)} · F ${round(e.f)}</div></div>
+        <div class="kcal">${round(e.cal)}</div>
+      </div>
+      <button class="star ${findFav(e.name) ? 'on' : ''}" data-star="${e.id}" aria-label="Favorite">${findFav(e.name) ? '★' : '☆'}</button>
+    </div>`;
+  $('entries').innerHTML = list.length ? MEALS.map(m => {
+    const items = list.filter(e => mealOf(e) === m);
+    if (!items.length) return '';
+    return `<div class="sect"><span>${m}</span><span>${round(sum(items).cal)} kcal</span></div>` + items.map(row).join('');
+  }).join('') + '<div class="note" style="margin:8px 0 0">Tap an item to edit it, ☆ to save it as a favorite.</div>'
+    : '<div class="empty">Nothing logged yet</div>';
+
+  // Favorites
+  $('fav-wrap').classList.toggle('hidden', !favs.length || !!pending);
+  $('fav-edit').textContent = favEditing ? 'Done' : 'Edit';
+  $('favs').innerHTML = favs.map(f => `<button class="chip" data-fav="${f.id}">${favEditing ? '✕ ' : '★ '}${esc(f.name)} · ${round(favTotal(f))}</button>`).join('');
 
   // Recent foods for quick re-add (unique by name, most recent first)
   const seen = new Set(), recent = [];
   for (const e of [...entries].sort((a, b) => b.ts - a.ts)) {
     const n = e.name.toLowerCase();
-    if (!seen.has(n)) { seen.add(n); recent.push(e); }
+    if (!seen.has(n) && !findFav(e.name)) { seen.add(n); recent.push(e); }
     if (recent.length >= 8) break;
   }
   $('recent-wrap').classList.toggle('hidden', !recent.length || !!pending);
   $('recent').innerHTML = recent.map(e => `<button class="chip" data-re="${e.id}">${esc(e.name)} · ${round(e.cal)}</button>`).join('');
 }
 
-function addEntry(item) {
+function addEntry(item, meal) {
   const now = new Date(), isToday = dayKey(viewDate) === dayKey(now);
   const ts = isToday ? now.getTime() : new Date(viewDate.getFullYear(), viewDate.getMonth(), viewDate.getDate(), 12).getTime();
-  entries.push({ id: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2), date: dayKey(viewDate), ts,
-                 name: item.name, cal: +item.cal || 0, p: +item.p || 0, c: +item.c || 0, f: +item.f || 0 });
+  entries.push({ id: newId(), date: dayKey(viewDate), ts,
+                 meal: meal || mealFor(ts), name: item.name, cal: +item.cal || 0, p: +item.p || 0, c: +item.c || 0, f: +item.f || 0 });
 }
 
 async function estimate() {
@@ -279,7 +350,7 @@ async function estimate() {
     if (data.stop_reason === 'refusal') throw new Error("Couldn't estimate that. Try describing it differently.");
     const out = JSON.parse(data.content.filter(b => b.type === 'text').map(b => b.text).join('') || '{}');
     if (!out?.items?.length) throw new Error("Couldn't estimate that. Try describing it differently.");
-    pending = { items: out.items.map(i => ({ name: i.name, cal: round(i.calories), p: round(i.protein_g), c: round(i.carbs_g), f: round(i.fat_g) })), note: out.note || '' };
+    pending = { meal: mealFor(Date.now()), faved: false, items: out.items.map(i => ({ name: i.name, cal: round(i.calories), p: round(i.protein_g), c: round(i.carbs_g), f: round(i.fat_g) })), note: out.note || '' };
     showPending();
   } catch (e) {
     showErr(e.message === 'Failed to fetch' ? 'No connection. Check your internet and try again.' : e.message);
@@ -291,6 +362,8 @@ async function estimate() {
 function showPending() {
   $('est-card').classList.remove('hidden');
   $('est-note').textContent = pending.note;
+  $('est-meal').innerHTML = MEALS.map(m => `<button data-meal="${m}" class="${pending.meal === m ? 'on' : ''}">${m}</button>`).join('');
+  $('est-fav').textContent = pending.faved ? '★ Saved to favorites' : '☆ Save as favorite';
   $('est-items').innerHTML = pending.items.map((i, n) => `
     <div class="est-item">
       <input data-i="${n}" data-k="name" value="${esc(i.name)}">
@@ -310,6 +383,20 @@ function showErr(m) { $('err').textContent = m; $('err').classList.toggle('hidde
 function renderHistory() {
   const byDay = {};
   for (const e of entries) (byDay[e.date] ||= []).push(e);
+  const g = Number(settings.goal) || 2000, week = [];
+  for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); week.push(d); }
+  const vals = week.map(d => round(sum(byDay[dayKey(d)] || []).cal));
+  const max = Math.max(g, ...vals) * 1.1;
+  $('week').innerHTML = `<div class="goal-line" style="bottom:${g / max * 100}%"></div>` + week.map((d, i) => `
+    <div class="col" data-day="${dayKey(d)}" aria-label="${d.toDateString()}: ${vals[i]} kcal">
+      ${vals[i] ? `<div class="v">${vals[i]}</div>` : ''}
+      <div class="b ${vals[i] > g ? 'over' : ''}" style="height:${vals[i] / max * 100}%"></div>
+    </div>`).join('');
+  $('week-labels').innerHTML = week.map((d, i) => `<div style="${i === 6 ? 'font-weight:600;color:var(--text)' : ''}">${i === 6 ? 'Today' : d.toLocaleDateString(undefined, { weekday: 'short' })}</div>`).join('');
+  const logged = vals.filter(v => v > 0);
+  $('week-avg').textContent = logged.length
+    ? `Average ${round(logged.reduce((a, b) => a + b, 0) / logged.length)} kcal on ${logged.length} logged day${logged.length > 1 ? 's' : ''} · dashed line is your ${g} goal`
+    : 'No food logged in the last 7 days';
   const days = Object.keys(byDay).sort().reverse();
   const goal = Number(settings.goal) || 2000;
   $('history').innerHTML = days.length ? days.map(d => {
@@ -330,7 +417,18 @@ function show(view) {
 $('estimate').onclick = estimate;
 $('food').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); estimate(); } });
 $('est-cancel').onclick = clearPending;
-$('est-save').onclick = () => { pending.items.forEach(addEntry); save(); $('food').value = ''; clearPending(); };
+$('est-meal').addEventListener('click', e => {
+  const m = e.target.dataset.meal; if (!m) return;
+  pending.meal = m; showPending();
+});
+$('est-fav').onclick = () => {
+  if (pending.faved || !pending.items.length) return;
+  const typed = $('food').value.trim();
+  const name = pending.items.length === 1 ? pending.items[0].name : (typed.length > 40 ? typed.slice(0, 38) + '…' : typed || 'Saved meal');
+  favs.push({ id: newId(), name, items: pending.items.map(i => ({ name: i.name, cal: +i.cal || 0, p: +i.p || 0, c: +i.c || 0, f: +i.f || 0 })) });
+  saveFavs(); pending.faved = true; showPending();
+};
+$('est-save').onclick = () => { pending.items.forEach(i => addEntry(i, pending.meal)); save(); $('food').value = ''; clearPending(); };
 $('est-items').addEventListener('input', e => {
   const { i, k } = e.target.dataset; if (i == null) return;
   pending.items[i][k] = k === 'name' ? e.target.value : Number(e.target.value);
@@ -341,16 +439,44 @@ $('est-items').addEventListener('click', e => {
   pending.items.length ? showPending() : clearPending();
 });
 $('entries').addEventListener('click', e => {
-  const id = e.target.dataset.del; if (!id) return;
-  entries = entries.filter(x => x.id !== id); save(); render();
+  const t = e.target, d = t.dataset;
+  if (d.del) { entries = entries.filter(x => x.id !== d.del); editingId = null; save(); render(); return; }
+  if ('cancel' in d) { editingId = null; render(); return; }
+  if (d.em) { t.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === t)); return; }
+  if (d.saveedit) {
+    const box = t.closest('[data-box]'), x = entries.find(y => y.id === d.saveedit);
+    box.querySelectorAll('[data-ef]').forEach(i => { x[i.dataset.ef] = i.dataset.ef === 'name' ? i.value.trim() || x.name : Number(i.value) || 0; });
+    x.meal = box.querySelector('[data-em].on')?.dataset.em || x.meal;
+    editingId = null; save(); render(); return;
+  }
+  if (d.star) {
+    const x = entries.find(y => y.id === d.star), f = findFav(x.name);
+    if (f) favs = favs.filter(y => y !== f);
+    else favs.push({ id: newId(), name: x.name, items: [{ name: x.name, cal: x.cal, p: x.p, c: x.c, f: x.f }] });
+    saveFavs(); render(); return;
+  }
+  const ed = t.closest('[data-edit]')?.dataset.edit;
+  if (ed) { editingId = ed; render(); }
+});
+$('fav-edit').onclick = () => { favEditing = !favEditing; render(); };
+$('favs').addEventListener('click', e => {
+  const id = e.target.closest('[data-fav]')?.dataset.fav; if (!id) return;
+  const f = favs.find(x => x.id === id);
+  if (favEditing) { favs = favs.filter(x => x !== f); saveFavs(); if (!favs.length) favEditing = false; render(); return; }
+  f.items.forEach(i => addEntry(i)); save(); render();
 });
 $('recent').addEventListener('click', e => {
   const id = e.target.closest('[data-re]')?.dataset.re; if (!id) return;
-  addEntry(entries.find(x => x.id === id)); save(); render();
+  const x = entries.find(y => y.id === id);
+  addEntry({ name: x.name, cal: x.cal, p: x.p, c: x.c, f: x.f }); save(); render();
 });
-$('prev').onclick = () => { viewDate.setDate(viewDate.getDate() - 1); clearPending(); };
-$('next').onclick = () => { viewDate.setDate(viewDate.getDate() + 1); clearPending(); };
+$('prev').onclick = () => { editingId = null; viewDate.setDate(viewDate.getDate() - 1); clearPending(); };
+$('next').onclick = () => { editingId = null; viewDate.setDate(viewDate.getDate() + 1); clearPending(); };
 $('open-history').onclick = () => { renderHistory(); show('history'); };
+$('week').addEventListener('click', e => {
+  const d = e.target.closest('[data-day]')?.dataset.day; if (!d) return;
+  const [y, m, dd] = d.split('-').map(Number); viewDate = new Date(y, m - 1, dd); clearPending(); show('day');
+});
 $('history').addEventListener('click', e => {
   const d = e.target.closest('[data-day]')?.dataset.day; if (!d) return;
   const [y, m, dd] = d.split('-').map(Number); viewDate = new Date(y, m - 1, dd); clearPending(); show('day');
@@ -367,7 +493,7 @@ $('s-save').onclick = () => {
 };
 document.querySelectorAll('.back').forEach(b => b.onclick = () => { render(); show('day'); });
 $('export').onclick = () => {
-  const blob = new Blob([JSON.stringify({ entries, settings: { ...settings, key: undefined } }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ entries, favs, settings: { ...settings, key: undefined } }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = `calories-${dayKey(new Date())}.json`; a.click();
 };
@@ -378,7 +504,9 @@ $('import').onchange = async e => {
     const data = JSON.parse(await file.text());
     const ids = new Set(entries.map(x => x.id));
     entries.push(...(data.entries || []).filter(x => !ids.has(x.id)));
-    save(); render(); show('day');
+    const fids = new Set(favs.map(x => x.id));
+    favs.push(...(data.favs || []).filter(x => !fids.has(x.id)));
+    save(); saveFavs(); render(); show('day');
   } catch { alert('That file could not be read.'); }
 };
 // Refresh "Today" if the app is left open past midnight
