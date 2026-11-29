@@ -252,29 +252,32 @@ async function estimate() {
       body: JSON.stringify({
         model: MODEL,
         max_tokens: 1024,
-        system: 'You are a nutrition estimator. Split the described meal into separate food items and estimate calories, protein, carbs and fat for each, using typical USDA values or the published nutrition facts of named brands and restaurant items. If no portion is given, assume a typical single serving and state it in the item name (e.g. "Banana (medium)"). Be realistic, not conservative. Always respond by calling the log_food tool.',
-        tools: [{
-          name: 'log_food',
-          description: 'Record nutrition estimates for each food item.',
-          input_schema: {
-            type: 'object',
-            properties: {
-              items: { type: 'array', items: { type: 'object', properties: {
-                name: { type: 'string', description: 'Short name including portion, e.g. "Scrambled eggs (2 large)"' },
-                calories: { type: 'number' }, protein_g: { type: 'number' }, carbs_g: { type: 'number' }, fat_g: { type: 'number' },
-              }, required: ['name', 'calories', 'protein_g', 'carbs_g', 'fat_g'] } },
-              note: { type: 'string', description: 'Optional one-sentence note on assumptions made, empty if none.' },
+        system: 'You are a nutrition estimator. Split the described meal into separate food items and estimate calories, protein, carbs and fat for each, using typical USDA values or the published nutrition facts of named brands and restaurant items. If no portion is given, assume a typical single serving and state it in the item name (e.g. "Banana (medium)"). Be realistic, not conservative.',
+        output_config: {
+          effort: 'low',
+          format: {
+            type: 'json_schema',
+            schema: {
+              type: 'object',
+              properties: {
+                items: { type: 'array', items: { type: 'object', properties: {
+                  name: { type: 'string', description: 'Short name including portion, e.g. "Scrambled eggs (2 large)"' },
+                  calories: { type: 'number' }, protein_g: { type: 'number' }, carbs_g: { type: 'number' }, fat_g: { type: 'number' },
+                }, required: ['name', 'calories', 'protein_g', 'carbs_g', 'fat_g'], additionalProperties: false } },
+                note: { type: 'string', description: 'One short sentence on assumptions made, or empty.' },
+              },
+              required: ['items', 'note'],
+              additionalProperties: false,
             },
-            required: ['items'],
           },
-        }],
-        tool_choice: { type: 'tool', name: 'log_food' },
+        },
         messages: [{ role: 'user', content: text }],
       }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data?.error?.message || `Request failed (${res.status})`);
-    const out = data.content.find(b => b.type === 'tool_use')?.input;
+    if (data.stop_reason === 'refusal') throw new Error("Couldn't estimate that. Try describing it differently.");
+    const out = JSON.parse(data.content.filter(b => b.type === 'text').map(b => b.text).join('') || '{}');
     if (!out?.items?.length) throw new Error("Couldn't estimate that. Try describing it differently.");
     pending = { items: out.items.map(i => ({ name: i.name, cal: round(i.calories), p: round(i.protein_g), c: round(i.carbs_g), f: round(i.fat_g) })), note: out.note || '' };
     showPending();
