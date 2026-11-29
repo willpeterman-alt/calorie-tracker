@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cut">
+<meta name="theme-color" content="#16a34a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Calories">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon.svg">
+<title>Calories</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #111827; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #16a34a; --accent-soft: #dcfce7; --over: #dc2626;
+    --p: #2563eb; --c: #d97706; --f: #9333ea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b0f14; --card: #151b23; --text: #e5e7eb; --muted: #9ca3af; --line: #263040; --accent-soft: #123222; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text);
+         padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 24px); }
+  main { max-width: 560px; margin: 0 auto; padding: 12px 14px; }
+  .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  header { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 12px; }
+  header h1 { font-size: 18px; margin: 0; text-align: center; flex: 1; }
+  button { font: inherit; border: 0; border-radius: 12px; padding: 12px 16px; cursor: pointer; }
+  .icon-btn { background: transparent; color: var(--text); padding: 8px 12px; font-size: 20px; }
+  .primary { background: var(--accent); color: #fff; font-weight: 600; width: 100%; }
+  .primary:disabled { opacity: .5; }
+  .ghost { background: var(--bg); color: var(--text); }
+  .danger { background: transparent; color: var(--over); }
+  textarea, input { font: inherit; width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 12px;
+                    background: var(--bg); color: var(--text); }
+  textarea { resize: none; min-height: 84px; }
+  .total { text-align: center; }
+  .total .big { font-size: 44px; font-weight: 700; line-height: 1; }
+  .total .sub { color: var(--muted); margin-top: 4px; }
+  .bar { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 14px 0 12px; }
+  .bar > div { height: 100%; background: var(--accent); border-radius: 99px; transition: width .3s; }
+  .bar.over > div { background: var(--over); }
+  .macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; font-size: 14px; }
+  .macros b { display: block; font-size: 18px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  .entry { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .entry:first-of-type { border-top: 0; }
+  .entry .name { flex: 1; min-width: 0; }
+  .entry .name div:first-child { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+  .entry .meta { color: var(--muted); font-size: 13px; }
+  .entry .kcal { font-weight: 600; white-space: nowrap; }
+  .entry button { padding: 6px 8px; }
+  h2 { font-size: 15px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+  .est-item { border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin-bottom: 8px; }
+  .est-item .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+  .est-item label { font-size: 12px; color: var(--muted); }
+  .est-item input { padding: 8px; }
+  .note { color: var(--muted); font-size: 13px; margin: 6px 0 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { background: var(--accent-soft); color: var(--text); padding: 6px 10px; border-radius: 99px; font-size: 14px; }
+  .err { color: var(--over); font-size: 14px; margin-top: 8px; }
+  .hidden { display: none !important; }
+  .empty { color: var(--muted); text-align: center; padding: 8px 0; }
+  .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.5); border-top-color: #fff;
+             border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -3px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 4px; }
+  .hist-day { display: flex; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line); }
+  .hist-day:first-of-type { border-top: 0; }
+</style>
+</head>
+<body>
+<main>
+  <!-- TODAY VIEW -->
+  <section id="view-day">
+    <header>
+      <button class="icon-btn" id="prev" aria-label="Previous day">‹</button>
+      <h1 id="day-title">Today</h1>
+      <button class="icon-btn" id="next" aria-label="Next day">›</button>
+    </header>
+
+    <div class="card total">
+      <div class="big" id="kcal-total">0</div>
+      <div class="sub" id="kcal-sub">of 2000 kcal</div>
+      <div class="bar" id="bar"><div id="bar-fill" style="width:0"></div></div>
+      <div class="macros">
+        <div><span class="dot" style="background:var(--p)"></span>Protein<b id="m-p">0g</b></div>
+        <div><span class="dot" style="background:var(--c)"></span>Carbs<b id="m-c">0g</b></div>
+        <div><span class="dot" style="background:var(--f)"></span>Fat<b id="m-f">0g</b></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <textarea id="food" rows="2" placeholder="What did you eat? e.g. 2 scrambled eggs, toast with butter, coffee with milk"></textarea>
+      <div style="height:8px"></div>
+      <button class="primary" id="estimate">Estimate</button>
+      <div class="err hidden" id="err"></div>
+      <div id="recent-wrap" class="hidden" style="margin-top:12px">
+        <h2>Tap to add again</h2>
+        <div class="chips" id="recent"></div>
+      </div>
+    </div>
+
+    <div class="card hidden" id="est-card">
+      <h2>Check and save</h2>
+      <div id="est-items"></div>
+      <div class="note" id="est-note"></div>
+      <div class="row">
+        <button class="ghost" id="est-cancel">Cancel</button>
+        <button class="primary" id="est-save">Add to log</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Log</h2>
+      <div id="entries"></div>
+    </div>
+
+    <div class="row">
+      <button class="ghost" id="open-history">History</button>
+      <button class="ghost" id="open-settings">Settings</button>
+    </div>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="view-history" class="hidden">
+    <header>
+      <button class="icon-btn back">‹</button><h1>History</h1><span style="width:44px"></span>
+    </header>
+    <div class="card"><div id="history"></div></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="view-settings" class="hidden">
+    <header>
+      <button class="icon-btn back">‹</button><h1>Settings</h1><span style="width:44px"></span>
+    </header>
+    <div class="card">
+      <div class="field">
+        <label>Anthropic API key</label>
+        <input id="s-key" type="password" autocomplete="off" placeholder="sk-ant-...">
+        <div class="note">Saved only on this device. Get one at console.anthropic.com.</div>
+      </div>
+      <div class="field"><label>Daily calorie goal</label><input id="s-goal" type="number" inputmode="numeric"></div>
+      <div class="row">
+        <div class="field"><label>Protein goal (g)</label><input id="s-gp" type="number" inputmode="numeric" placeholder="optional"></div>
+        <div class="field"><label>Carbs goal (g)</label><input id="s-gc" type="number" inputmode="numeric" placeholder="optional"></div>
+        <div class="field"><label>Fat goal (g)</label><input id="s-gf" type="number" inputmode="numeric" placeholder="optional"></div>
+      </div>
+      <button class="primary" id="s-save">Save</button>
+    </div>
+    <div class="card">
+      <h2>Backup</h2>
+      <div class="note">Your log lives in this browser. Export a backup now and then.</div>
+      <div class="row">
+        <button class="ghost" id="export">Export</button>
+        <button class="ghost" id="import-btn">Import</button>
+      </div>
+      <input type="file" id="import" accept="application/json" class="hidden">
+    </div>
+  </section>
+</main>
+
+<script>
+const MODEL = 'claude-sonnet-5-5';
+const $ = id => document.getElementById(id);
+const store = {
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem('ct.' + k)) ?? d; } catch { return d; } },
+  set: (k, v) => localStorage.setItem('ct.' + k, JSON.stringify(v)),
+};
+let entries = store.get('entries', []);
+let settings = Object.assign({ key: '', goal: 2000, gp: '', gc: '', gf: '' }, store.get('settings', {}));
+let pending = null;
+
+const dayKey = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+let viewDate = new Date();
+const round = n => Math.round(Number(n) || 0);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const save = () => store.set('entries', entries);
+
+function sum(list) {
+  return list.reduce((t, e) => ({ cal: t.cal + e.cal, p: t.p + e.p, c: t.c + e.c, f: t.f + e.f }), { cal: 0, p: 0, c: 0, f: 0 });
+}
+
+function render() {
+  const key = dayKey(viewDate), today = dayKey(new Date());
+  const yest = new Date(); yest.setDate(yest.getDate() - 1);
+  $('day-title').textContent = key === today ? 'Today' : key === dayKey(yest) ? 'Yesterday'
+    : viewDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  $('next').style.visibility = key === today ? 'hidden' : 'visible';
+
+  const list = entries.filter(e => e.date === key).sort((a, b) => a.ts - b.ts);
+  const t = sum(list), goal = Number(settings.goal) || 2000;
+  $('kcal-total').textContent = round(t.cal);
+  const left = goal - round(t.cal);
+  $('kcal-sub').textContent = `of ${goal} kcal · ${left >= 0 ? left + ' left' : -left + ' over'}`;
+  $('bar-fill').style.width = Math.min(100, t.cal / goal * 100) + '%';
+  $('bar').classList.toggle('over', t.cal > goal);
+  const mg = (v, g) => round(v) + (g ? ` / ${g}g` : 'g');
+  $('m-p').textContent = mg(t.p, settings.gp);
+  $('m-c').textContent = mg(t.c, settings.gc);
+  $('m-f').textContent = mg(t.f, settings.gf);
+
+  $('entries').innerHTML = list.length ? list.map(e => `
+    <div class="entry">
+      <div class="name"><div>${esc(e.name)}</div>
+        <div class="meta">${new Date(e.ts).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})} · P ${round(e.p)} · C ${round(e.c)} · F ${round(e.f)}</div></div>
+      <div class="kcal">${round(e.cal)}</div>
+      <button class="danger" data-del="${e.id}" aria-label="Delete">✕</button>
+    </div>`).join('') : '<div class="empty">Nothing logged yet</div>';
+
+  // Recent foods for quick re-add (unique by name, most recent first)
+  const seen = new Set(), recent = [];
+  for (const e of [...entries].sort((a, b) => b.ts - a.ts)) {
+    const n = e.name.toLowerCase();
+    if (!seen.has(n)) { seen.add(n); recent.push(e); }
+    if (recent.length >= 8) break;
+  }
+  $('recent-wrap').classList.toggle('hidden', !recent.length || !!pending);
+  $('recent').innerHTML = recent.map(e => `<button class="chip" data-re="${e.id}">${esc(e.name)} · ${round(e.cal)}</button>`).join('');
+}
+
+function addEntry(item) {
+  const now = new Date(), isToday = dayKey(viewDate) === dayKey(now);
+  const ts = isToday ? now.getTime() : new Date(viewDate.getFullYear(), viewDate.getMonth(), viewDate.getDate(), 12).getTime();
+  entries.push({ id: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2), date: dayKey(viewDate), ts,
+                 name: item.name, cal: +item.cal || 0, p: +item.p || 0, c: +item.c || 0, f: +item.f || 0 });
+}
+
+async function estimate() {
+  const text = $('food').value.trim();
+  if (!text) return;
+  if (!settings.key) { showErr('Add your Anthropic API key in Settings first.'); return; }
+  showErr('');
+  const btn = $('estimate');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Estimating…';
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': settings.key,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      },
+      body: JSON.stringify({
+        model: MODEL,
+        max_tokens: 1024,
+        system: 'You are a nutrition estimator. Split the described meal into separate food items and estimate calories, protein, carbs and fat for each, using typical USDA values or the published nutrition facts of named brands and restaurant items. If no portion is given, assume a typical single serving and state it in the item name (e.g. "Banana (medium)"). Be realistic, not conservative. Always respond by calling the log_food tool.',
+        tools: [{
+          name: 'log_food',
+          description: 'Record nutrition estimates for each food item.',
+          input_schema: {
+            type: 'object',
+            properties: {
+              items: { type: 'array', items: { type: 'object', properties: {
+                name: { type: 'string', description: 'Short name including portion, e.g. "Scrambled eggs (2 large)"' },
+                calories: { type: 'number' }, protein_g: { type: 'number' }, carbs_g: { type: 'number' }, fat_g: { type: 'number' },
+              }, required: ['name', 'calories', 'protein_g', 'carbs_g', 'fat_g'] } },
+              note: { type: 'string', description: 'Optional one-sentence note on assumptions made, empty if none.' },
+            },
+            required: ['items'],
+          },
+        }],
+        tool_choice: { type: 'tool', name: 'log_food' },
+        messages: [{ role: 'user', content: text }],
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error?.message || `Request failed (${res.status})`);
+    const out = data.content.find(b => b.type === 'tool_use')?.input;
+    if (!out?.items?.length) throw new Error("Couldn't estimate that. Try describing it differently.");
+    pending = { items: out.items.map(i => ({ name: i.name, cal: round(i.calories), p: round(i.protein_g), c: round(i.carbs_g), f: round(i.fat_g) })), note: out.note || '' };
+    showPending();
+  } catch (e) {
+    showErr(e.message === 'Failed to fetch' ? 'No connection. Check your internet and try again.' : e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Estimate';
+  }
+}
+
+function showPending() {
+  $('est-card').classList.remove('hidden');
+  $('est-note').textContent = pending.note;
+  $('est-items').innerHTML = pending.items.map((i, n) => `
+    <div class="est-item">
+      <input data-i="${n}" data-k="name" value="${esc(i.name)}">
+      <div class="grid">
+        ${[['cal','kcal'],['p','Protein'],['c','Carbs'],['f','Fat']].map(([k, l]) =>
+          `<div><label>${l}</label><input type="number" inputmode="decimal" data-i="${n}" data-k="${k}" value="${i[k]}"></div>`).join('')}
+      </div>
+      <button class="danger" data-rm="${n}" style="padding:6px 0;margin-top:4px">Remove</button>
+    </div>`).join('');
+  render();
+  $('est-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function clearPending() { pending = null; $('est-card').classList.add('hidden'); render(); }
+function showErr(m) { $('err').textContent = m; $('err').classList.toggle('hidden', !m); }
+
+function renderHistory() {
+  const byDay = {};
+  for (const e of entries) (byDay[e.date] ||= []).push(e);
+  const days = Object.keys(byDay).sort().reverse();
+  const goal = Number(settings.goal) || 2000;
+  $('history').innerHTML = days.length ? days.map(d => {
+    const t = sum(byDay[d]);
+    const [y, m, dd] = d.split('-').map(Number);
+    const label = new Date(y, m - 1, dd).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    return `<div class="hist-day" data-day="${d}"><div><div>${label}</div><div class="meta" style="color:var(--muted);font-size:13px">P ${round(t.p)} · C ${round(t.c)} · F ${round(t.f)}</div></div>
+      <b style="color:${t.cal > goal ? 'var(--over)' : 'inherit'}">${round(t.cal)} kcal</b></div>`;
+  }).join('') : '<div class="empty">No history yet</div>';
+}
+
+function show(view) {
+  for (const v of ['day', 'history', 'settings']) $('view-' + v).classList.toggle('hidden', v !== view);
+  window.scrollTo(0, 0);
+}
+
+// Events
+$('estimate').onclick = estimate;
+$('food').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); estimate(); } });
+$('est-cancel').onclick = clearPending;
+$('est-save').onclick = () => { pending.items.forEach(addEntry); save(); $('food').value = ''; clearPending(); };
+$('est-items').addEventListener('input', e => {
+  const { i, k } = e.target.dataset; if (i == null) return;
+  pending.items[i][k] = k === 'name' ? e.target.value : Number(e.target.value);
+});
+$('est-items').addEventListener('click', e => {
+  const n = e.target.dataset.rm; if (n == null) return;
+  pending.items.splice(n, 1);
+  pending.items.length ? showPending() : clearPending();
+});
+$('entries').addEventListener('click', e => {
+  const id = e.target.dataset.del; if (!id) return;
+  entries = entries.filter(x => x.id !== id); save(); render();
+});
+$('recent').addEventListener('click', e => {
+  const id = e.target.closest('[data-re]')?.dataset.re; if (!id) return;
+  addEntry(entries.find(x => x.id === id)); save(); render();
+});
+$('prev').onclick = () => { viewDate.setDate(viewDate.getDate() - 1); clearPending(); };
+$('next').onclick = () => { viewDate.setDate(viewDate.getDate() + 1); clearPending(); };
+$('open-history').onclick = () => { renderHistory(); show('history'); };
+$('history').addEventListener('click', e => {
+  const d = e.target.closest('[data-day]')?.dataset.day; if (!d) return;
+  const [y, m, dd] = d.split('-').map(Number); viewDate = new Date(y, m - 1, dd); clearPending(); show('day');
+});
+$('open-settings').onclick = () => {
+  $('s-key').value = settings.key; $('s-goal').value = settings.goal;
+  $('s-gp').value = settings.gp; $('s-gc').value = settings.gc; $('s-gf').value = settings.gf;
+  show('settings');
+};
+$('s-save').onclick = () => {
+  settings = { key: $('s-key').value.trim(), goal: Number($('s-goal').value) || 2000,
+               gp: $('s-gp').value, gc: $('s-gc').value, gf: $('s-gf').value };
+  store.set('settings', settings); render(); show('day');
+};
+document.querySelectorAll('.back').forEach(b => b.onclick = () => { render(); show('day'); });
+$('export').onclick = () => {
+  const blob = new Blob([JSON.stringify({ entries, settings: { ...settings, key: undefined } }, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `calories-${dayKey(new Date())}.json`; a.click();
+};
+$('import-btn').onclick = () => $('import').click();
+$('import').onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    const ids = new Set(entries.map(x => x.id));
+    entries.push(...(data.entries || []).filter(x => !ids.has(x.id)));
+    save(); render(); show('day');
+  } catch { alert('That file could not be read.'); }
+};
+// Refresh "Today" if the app is left open past midnight
+document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+render();
+if (!settings.key) $('open-settings').click();
+</script>
+</body>
+</html>
